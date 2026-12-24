@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="vi"><head><meta charset="utf-8"><title>Lặng</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<style>
+:root{color-scheme:dark;--bg:#1c0d20;--card:#321a38;--btn:#54285e;--ink:#fbeef0;--dim:#c9b0cb;--hot:#ff8a3d}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;padding-bottom:110px}
+button,input,select{font:inherit;color:inherit}button,select{min-height:44px;border:0;border-radius:12px;background:var(--btn);padding:0 14px;cursor:pointer}
+:focus-visible{outline:3px solid var(--hot);outline-offset:2px}a{color:#ffb27d}
+header{background:#3a1642;padding:12px 16px}header>*{max-width:1200px;margin-inline:auto}
+.r{display:flex;gap:8px;align-items:center}h1{font-size:28px;line-height:1.1;margin:0;flex:1}
+form{display:flex;gap:8px;margin-top:10px}input{flex:1;height:46px;border:0;border-radius:12px;padding:0 14px;background:var(--btn);width:100%}input::placeholder{color:#dcc3e0}
+.hot{background:var(--hot);color:#2b1230;font-weight:700}
+nav{display:flex;gap:6px;margin-top:10px;overflow-x:auto}nav button{flex:none}nav [aria-pressed=true]{background:#fff;color:#2b1230}
+main{max-width:1200px;margin:auto;padding:16px}
+#watch{margin-bottom:20px}#frame{aspect-ratio:16/9;min-height:200px;width:100%;max-height:70vh;background:#000;border-radius:14px;overflow:hidden}#frame iframe{width:100%;height:100%;border:0;display:block}
+h2{font-size:20px;line-height:1.3;margin:12px 0 8px;overflow-wrap:anywhere}.w{flex-wrap:wrap}
+#grid{display:grid;gap:18px 16px;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr))}
+.c{position:relative}.c .go{display:block;width:100%;background:none;padding:0;text-align:start;border-radius:14px}.c img{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:14px;background:var(--card);display:block}
+.pod img{aspect-ratio:1}.c b{display:block;font-weight:600;line-height:1.35;margin:8px 48px 2px 0;overflow-wrap:anywhere}.c small{color:var(--dim);font-size:14px}
+.sv{position:absolute;right:0;bottom:0;padding:0;width:44px;background:none;font-size:22px}.sv[aria-pressed=true]{color:var(--hot)}
+#warn{background:#fff;color:#2b1230;border-radius:14px;padding:14px 16px;margin:0 0 16px}
+#msg{color:var(--dim);max-width:65ch}
+#bar{position:fixed;inset:auto 0 0;background:#3a1642;padding:10px 16px calc(10px + env(safe-area-inset-bottom,0px))}#pt{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#aud{width:100%;height:44px;margin-top:6px}
+dialog{border:0;border-radius:16px;background:var(--card);color:var(--ink);width:min(480px,calc(100% - 32px));padding:20px}dialog::backdrop{background:#000a}dialog form{display:block}dialog input{margin:8px 0 12px}
+</style></head><body>
+<header><div class="r"><h1>Lặng</h1><button id="set">Cài đặt</button></div>
+<form id="f"><input id="q" type="search" aria-label="Tìm kiếm"><button type="button" id="find" class="hot">Tìm</button></form>
+<nav id="nav"><button data-t="yt">YouTube</button><button data-t="pod">Podcast</button><button data-t="saved">Đã lưu</button><button data-t="hist">Đã xem</button></nav></header>
+<main><p id="warn" role="alert" hidden></p><section id="watch" hidden><div id="frame"><div id="yt"></div></div><h2 id="vt"></h2><div class="r w"><button id="nx">Video tiếp theo</button><button id="vs">Lưu</button><a id="ext" target="_blank" rel="noopener">Mở trên YouTube</a></div></section>
+<div class="r"><h2 id="head" style="flex:1"></h2><button id="up" hidden>Quay lại</button></div><p id="msg" role="status"></p><div id="grid"></div><p><button id="more" hidden>Xem thêm</button></p></main>
+<div id="bar" hidden><span id="pt"></span><audio id="aud" controls preload="none"></audio></div>
+<dialog id="dlg"><form method="dialog"><label for="key">Khoá YouTube Data API</label><input id="key" autocomplete="off" spellcheck="false"><p>Khoá chỉ lưu trong trình duyệt này. Không có khoá, bạn vẫn dán link YouTube vào ô tìm kiếm để xem được.</p><button type="button" id="ks" class="hot">Lưu</button> <button type="button" id="kc">Đóng</button></form></dialog>
+<script>
+const $=i=>document.getElementById(i),aud=$('aud');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const plain=s=>new DOMParser().parseFromString(s||'','text/html').documentElement.textContent;
+let D={key:'',saved:[],hist:[],pos:{}};try{Object.assign(D,JSON.parse(localStorage.getItem('lang-yt')||'{}'))}catch{}
+const save=()=>{try{localStorage.setItem('lang-yt',JSON.stringify(D))}catch{}};
+let tab='yt',list=[],queue=[],now=null,ep=null,epQ=[],page='',query='',player=null,ready=false,run=0,lastPos=0;
+
+// YouTube Data API: tìm kiếm và video phổ biến
+const api=async(path,o)=>{const r=await fetch('https://www.googleapis.com/youtube/v3/'+path+'?'+new URLSearchParams({...o,key:D.key})),j=await r.json();
+  if(!r.ok){const m=j.error?.errors?.[0]?.reason||'';throw Error(/quota|rateLimit/i.test(m)?'Đã hết lượt tìm của hôm nay. Bạn vẫn dán link để xem được.':'YouTube từ chối yêu cầu. Hãy kiểm tra khoá API và địa chỉ web được phép trong Google Cloud.')}return j};
+const vids=async more=>{const base={part:'snippet',maxResults:24,regionCode:'VN',...(more&&page?{pageToken:page}:{})};
+  const j=query?await api('search',{...base,q:query,type:'video',videoEmbeddable:'true',relevanceLanguage:'vi'}):await api('videos',{...base,chart:'mostPopular'});page=j.nextPageToken||'';
+  return j.items.map(i=>({k:'yt',id:i.id.videoId||i.id,t:plain(i.snippet.title),s:plain(i.snippet.channelTitle),img:i.snippet.thumbnails?.medium?.url}))};
+const ytId=s=>{s=s.trim();try{const u=new URL(/^https?:/.test(s)?s:'https://'+s),h=u.hostname.replace(/^(www|m|music)\./,'');const id=h==='youtu.be'?u.pathname.slice(1):h==='youtube.com'?u.searchParams.get('v')||u.pathname.match(/^\/(?:shorts|live|embed)\/([^/]+)/)?.[1]:'';return/^[\w-]{11}$/.test(id||'')?id:''}catch{return''}};
+
+// Danh mục podcast của Apple
+const apple=(path,o)=>new Promise((ok,no)=>{const n='cb'+Date.now()+Math.floor(Math.random()*1e4),s=document.createElement('script'),end=()=>{clearTimeout(t);delete window[n];s.remove()},t=setTimeout(()=>{end();no(Error('Không tải được podcast. Hãy thử lại.'))},12000);
+  window[n]=j=>{end();ok(j.results)};s.onerror=()=>{end();no(Error('Không tải được podcast. Hãy kiểm tra mạng.'))};s.src='https://itunes.apple.com/'+path+'?'+new URLSearchParams({...o,callback:n});document.head.append(s)});
+const shows=async()=>(await apple('search',{term:query||'tiếng việt',media:'podcast',country:'VN',limit:40})).map(p=>({k:'show',id:String(p.collectionId),t:p.collectionName,s:p.artistName,img:p.artworkUrl600}));
+const eps=async id=>(await apple('lookup',{id,entity:'podcastEpisode',country:'VN',limit:60})).filter(e=>e.episodeUrl).map(e=>({k:'ep',id:String(e.trackId),t:e.trackName,s:e.collectionName,img:e.artworkUrl600,url:e.episodeUrl}));
+
+const isSaved=i=>D.saved.some(x=>x.k===i.k&&x.id===i.id);
+const flip=i=>{D.saved=isSaved(i)?D.saved.filter(x=>!(x.k===i.k&&x.id===i.id)):[i,...D.saved];save();if(tab==='saved')list=D.saved;draw()};
+const draw=()=>{$('grid').innerHTML=list.map((i,n)=>`<div class="c ${i.k==='yt'?'':'pod'}"><button class="go" data-n="${n}"><img alt="" loading="lazy" src="${esc(i.img)}"><b>${esc(i.t)}</b><small>${esc(i.s)}</small></button><button class="sv" data-s="${n}" aria-label="Lưu" aria-pressed="${isSaved(i)}">${isSaved(i)?'★':'☆'}</button></div>`).join('');
+  document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.t===tab));if(now)$('vs').textContent=isSaved(now)?'Bỏ lưu':'Lưu'};
+const show=async(head,get,more)=>{const me=++run;$('head').textContent=head;$('msg').textContent='Đang tải…';$('more').hidden=true;if(!more){list=[];draw()}
+  try{const r=await get();if(me!==run)return;list=more?[...list,...r]:r;$('msg').textContent=list.length?'':'Không có kết quả.';$('more').hidden=!(tab==='yt'&&page)}catch(e){if(me===run)$('msg').textContent=e instanceof TypeError?'Không kết nối được. Hãy kiểm tra mạng.':e.message}if(me===run)draw()};
+const go=(t,q='')=>{tab=t;query=q;page='';$('up').hidden=true;$('q').placeholder=t==='pod'?'Tìm podcast':'Tìm video hoặc dán link YouTube';
+  if(t==='saved'||t==='hist'){run++;list=t==='saved'?D.saved:D.hist;$('head').textContent=t==='saved'?'Đã lưu':'Đã xem gần đây';$('msg').textContent=list.length?'':'Chưa có gì ở đây.';$('more').hidden=true;return draw()}
+  if(t==='pod')return show(q?'Podcast: '+q:'Podcast để nghe khi khoá máy',shows);
+  if(!D.key){run++;list=[];$('head').textContent='YouTube';$('more').hidden=true;$('msg').textContent='Dán link YouTube vào ô phía trên để xem ngay. Muốn tìm và lướt video tại đây, hãy thêm khoá API trong Cài đặt.';
+    if(q){$('head').textContent='Tìm: '+q;$('msg').innerHTML='Chưa có khoá API nên app chưa tự tìm được. <a target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query='+encodeURIComponent(q)+'">Tìm trên YouTube</a>, sao chép link video rồi dán vào ô phía trên.'}return draw()}
+  show(q?'Kết quả: '+q:'Phổ biến tại Việt Nam',()=>vids())};
+
+// Trình phát nhúng chính thức của YouTube
+window.onYouTubeIframeAPIReady=()=>{ready=true;if(now)watch(now)};
+const watch=i=>{now=i;aud.pause();$('watch').hidden=false;$('vt').textContent=i.t;$('ext').href='https://www.youtube.com/watch?v='+i.id;$('ext').textContent='Mở trên YouTube';
+  if(ready){if(player?.loadVideoById)player.loadVideoById(i.id);else if(!player)player=new YT.Player('yt',{videoId:i.id,playerVars:{playsinline:1,autoplay:1,origin:location.origin},events:{
+    onReady:()=>{if(now.id!==i.id)player.loadVideoById(now.id)},
+    onStateChange:e=>{if(e.data===1){aud.pause();const t=player.getVideoData?.();if(t?.video_id===now.id&&t.title&&now.t==='Video YouTube'){now.t=t.title;now.s=t.author||'';$('vt').textContent=now.t;save();draw()}}if(e.data===0)nextV()},
+    onError:()=>{$('ext').textContent='Video này không cho xem ở đây. Mở trên YouTube'}}})}
+  D.hist=[i,...D.hist.filter(x=>!(x.k===i.k&&x.id===i.id))].slice(0,60);save();draw();scrollTo({top:0,behavior:'smooth'})};
+const nextV=()=>{const n=queue.findIndex(x=>x.id===now?.id);if(queue[n+1])watch(queue[n+1])};
+
+const listen=i=>{ep=i;player?.pauseVideo?.();$('bar').hidden=false;$('pt').textContent=i.t;aud.src=i.url;const t=D.pos[i.id]||0;aud.onloadedmetadata=()=>{if(ep===i&&t<aud.duration-10)aud.currentTime=t};aud.play().catch(e=>{if(e.name!=='AbortError')$('pt').textContent='Không phát được: '+i.t});
+  if('mediaSession'in navigator&&window.MediaMetadata){const m=navigator.mediaSession;m.metadata=new MediaMetadata({title:i.t,artist:i.s,artwork:i.img?[{src:i.img,sizes:'600x600'}]:[]});
+    for(const[k,f]of Object.entries({play:()=>aud.play(),pause:()=>aud.pause(),previoustrack:()=>hop(-1),nexttrack:()=>hop(1),seekbackward:()=>aud.currentTime-=15,seekforward:()=>aud.currentTime+=30}))try{m.setActionHandler(k,f)}catch{}}};
+const hop=n=>{const i=epQ[epQ.findIndex(x=>x.id===ep?.id)+n];if(i)listen(i)};
+aud.onplay=()=>player?.pauseVideo?.();aud.onended=()=>{delete D.pos[ep.id];save();hop(1)};aud.ontimeupdate=()=>{if(ep&&Date.now()-lastPos>5000){lastPos=Date.now();D.pos[ep.id]=aud.currentTime;save()}};
+
+$('grid').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.s)return flip(list[b.dataset.s]);const i=list[b.dataset.n];
+  if(i.k==='yt'){queue=list.filter(x=>x.k==='yt');watch(i)}else if(i.k==='ep'){epQ=list.filter(x=>x.k==='ep');listen(i)}else{const back=[tab,query];$('up').hidden=false;$('up').onclick=()=>go(...back);show(i.t,()=>eps(i.id))}};
+$('nav').onclick=e=>{const b=e.target.closest('button');if(b){$('q').value='';go(b.dataset.t)}};
+const find=()=>{const q=$('q').value.trim(),id=ytId(q);$('q').blur();if(id){queue=[];$('q').value='';return watch({k:'yt',id,t:'Video YouTube',s:'',img:'https://i.ytimg.com/vi/'+id+'/mqdefault.jpg'})}go(tab==='pod'?'pod':'yt',q)};
+$('find').onclick=find;$('f').onsubmit=e=>e.preventDefault();$('q').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();find()}};
+$('more').onclick=()=>show($('head').textContent,()=>vids(true),true);$('nx').onclick=nextV;$('vs').onclick=()=>flip(now);
+$('set').onclick=()=>{$('key').value=D.key;$('dlg').showModal()};$('kc').onclick=()=>$('dlg').close();$('ks').onclick=()=>{D.key=$('key').value.trim();save();$('dlg').close();go('yt')};$('key').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('ks').click()}};
+const warn=t=>{$('warn').textContent=t;$('warn').hidden=false};
+if(self!==top)warn('Bạn đang mở bản xem trước nên YouTube và podcast bị chặn. Hãy đưa file này lên web rồi mở bằng địa chỉ web đó.');
+else if(!/^https?:$/.test(location.protocol))warn('Bạn đang mở file trực tiếp trên máy nên video YouTube thường báo lỗi. Hãy đưa file này lên web rồi mở bằng địa chỉ web đó.');
+else setTimeout(()=>{if(!ready)warn('Chưa tải được trình phát YouTube. Hãy kiểm tra mạng hoặc tắt tiện ích chặn quảng cáo rồi tải lại trang.')},10000);
+go('yt');
+</script><script async src="https://www.youtube.com/iframe_api"></script></body></html>
