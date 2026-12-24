@@ -29,9 +29,9 @@ dialog{border:0;border-radius:16px;background:var(--card);color:var(--ink);width
 </style></head><body>
 <header><div class="r"><h1>Lặng</h1><button id="set">Cài đặt</button></div>
 <form id="f"><input id="q" type="search" aria-label="Tìm kiếm"><button type="button" id="find" class="hot">Tìm</button></form>
-<nav id="nav"><button data-t="yt">YouTube</button><button data-t="pod">Podcast</button><button data-t="saved">Đã lưu</button><button data-t="hist">Đã xem</button></nav></header>
+<nav id="nav"><button data-t="yt">YouTube</button><button data-t="me">Của tôi</button><button data-t="pod">Podcast</button><button data-t="saved">Đã lưu</button><button data-t="hist">Đã xem</button></nav></header>
 <main><p id="warn" role="alert" hidden></p><section id="watch" hidden><div id="frame"><div id="yt"></div></div><h2 id="vt"></h2><div class="r w"><button id="nx">Video tiếp theo</button><button id="vs">Lưu</button><button id="vc" hidden></button><a id="ext" target="_blank" rel="noopener">Mở trên YouTube</a></div></section>
-<section id="chan" hidden></section><div class="r"><h2 id="head" style="flex:1"></h2><button id="up" hidden>Quay lại</button></div><p id="msg" role="status"></p><div id="grid"></div><p><button id="more" hidden>Xem thêm</button></p></main>
+<section id="chan" hidden></section><div class="r"><h2 id="head" style="flex:1"></h2><button id="up" hidden>Quay lại</button></div><p id="msg" role="status"></p><p><button id="login" class="hot" hidden>Đăng nhập Google</button><button id="logout" hidden>Đăng xuất</button></p><div id="grid"></div><p><button id="more" hidden>Xem thêm</button></p></main>
 <div id="bar" hidden><span id="pt"></span><audio id="aud" controls preload="none"></audio></div>
 <dialog id="dlg"><form method="dialog"><label for="key">Khoá YouTube Data API</label><input id="key" autocomplete="off" spellcheck="false"><p>Tạo khoá tại <a target="_blank" rel="noopener" href="https://console.cloud.google.com/apis/library/youtube.googleapis.com">Google Cloud</a>, sao chép rồi dán vào ô trên. Khoá chỉ lưu trong trình duyệt này. Không có khoá, bạn vẫn dán link YouTube vào ô tìm kiếm để xem được.</p><button type="button" id="ks" class="hot">Lưu</button> <button type="button" id="kl">Sao chép link cho máy khác</button> <button type="button" id="kc">Đóng</button><p id="kn" role="status"></p></form></dialog>
 <script>
@@ -43,20 +43,35 @@ const save=()=>{try{localStorage.setItem('lang-yt',JSON.stringify(D))}catch{}};
 let tab='yt',list=[],queue=[],now=null,ep=null,epQ=[],page='',query='',player=null,ready=false,pager=null,chan=null,run=0,lastPos=0;
 
 // YouTube Data API: tìm kiếm và video phổ biến
-const api=async(path,o)=>{const r=await fetch('https://www.googleapis.com/youtube/v3/'+path+'?'+new URLSearchParams({...o,key:D.key})),j=await r.json();
+// CLIENT_ID không phải bí mật: Google chỉ chấp nhận mã này từ trang web đã đăng ký
+const CLIENT_ID='172632545423-ve5c1s6uajs3r0b3rtgjr8gh0blu5jck.apps.googleusercontent.com';
+let token='',exp=0,client=null;const signed=()=>!!token&&Date.now()<exp;
+const api=async(path,o,mine)=>{const auth=mine&&signed();if(!auth&&!D.key)throw Error('Hãy đăng nhập Google hoặc thêm khoá API trong Cài đặt.');
+  const r=await fetch('https://www.googleapis.com/youtube/v3/'+path+'?'+new URLSearchParams(auth?o:{...o,key:D.key}),auth?{headers:{Authorization:'Bearer '+token}}:{}),j=await r.json();
+  if(auth&&r.status===401){token='';throw Error('Phiên đăng nhập đã hết. Hãy mở mục Của tôi và đăng nhập lại.')}
+  if(r.status===404)throw Error('Không mở được danh sách này. Danh sách có thể đang ở chế độ riêng tư hoặc đã bị xoá.');
   if(!r.ok){const m=j.error?.errors?.[0]?.reason||'';throw Error(/quota|rateLimit/i.test(m)?'Đã hết lượt tìm của hôm nay. Bạn vẫn dán link để xem được.':'YouTube từ chối yêu cầu. Hãy kiểm tra khoá API và địa chỉ web được phép trong Google Cloud.')}return j};
 const vids=async more=>{const base={part:'snippet',maxResults:24,regionCode:'VN',...(more&&page?{pageToken:page}:{})};
   const j=query?await api('search',{...base,q:query,type:'video,channel',relevanceLanguage:'vi'}):await api('videos',{...base,chart:'mostPopular'});page=j.nextPageToken||'';
   return j.items.map(i=>i.id.channelId?{k:'ch',id:i.id.channelId,t:plain(i.snippet.title),s:'Kênh YouTube',img:i.snippet.thumbnails?.medium?.url}:vid(i.id.videoId||i.id,i.snippet))};
 const vid=(id,n)=>({k:'yt',id,t:plain(n.title),s:plain(n.channelTitle),c:n.channelId,img:n.thumbnails?.medium?.url||'https://i.ytimg.com/vi/'+id+'/mqdefault.jpg'});
 // Trang kênh: thông tin và toàn bộ video đã đăng
-const uploads=async(id,more)=>{const j=await api('playlistItems',{part:'snippet',playlistId:id,maxResults:24,...(more&&page?{pageToken:page}:{})});page=j.nextPageToken||'';return j.items.filter(i=>i.snippet.thumbnails?.medium).map(i=>vid(i.snippet.resourceId.videoId,i.snippet))};
+const uploads=async(id,more,mine)=>{const j=await api('playlistItems',{part:'snippet',playlistId:id,maxResults:24,...(more&&page?{pageToken:page}:{})},mine);page=j.nextPageToken||'';return j.items.filter(i=>i.snippet.thumbnails?.medium).map(i=>vid(i.snippet.resourceId.videoId,{...i.snippet,channelTitle:i.snippet.videoOwnerChannelTitle||i.snippet.channelTitle,channelId:i.snippet.videoOwnerChannelId||i.snippet.channelId}))};
 const openCh=o=>{const back=[tab,query];if(!D.key){tab='yt';go('yt');$('msg').textContent='Muốn xem trang kênh, hãy thêm khoá API trong Cài đặt.';return}
-  page='';$('up').hidden=false;$('up').onclick=()=>go(...back);$('chan').hidden=true;let up='';pager=()=>uploads(up,true);
+  page='';$('up').hidden=false;$('up').onclick=()=>go(...back);$('chan').hidden=$('login').hidden=$('logout').hidden=true;let up='';pager=()=>uploads(up,true);
   show('Video của kênh',async()=>{const me=run,c=(await api('channels',{part:'snippet,statistics,contentDetails',...o})).items?.[0];if(!c)throw Error('Không tìm thấy kênh này.');if(me!==run)return[];
     chan={k:'ch',id:c.id,t:c.snippet.title,s:'Kênh YouTube',img:c.snippet.thumbnails?.medium?.url};const n=c.statistics||{},f=x=>Number(x||0).toLocaleString('vi-VN');
     $('chan').innerHTML=`<img alt="" src="${esc(chan.img)}"><div><h2>${esc(chan.t)}</h2><p>${n.hiddenSubscriberCount?'':f(n.subscriberCount)+' người đăng ký, '}${f(n.videoCount)} video</p><p>${esc((c.snippet.description||'').slice(0,140))}</p></div><button id="cs"></button><a target="_blank" rel="noopener" href="https://www.youtube.com/channel/${esc(c.id)}">Mở trên YouTube</a>`;$('cs').onclick=()=>flip(chan);$('chan').hidden=false;
     up=c.contentDetails.relatedPlaylists.uploads;return uploads(up)});scrollTo({top:$('watch').hidden?0:$('chan').offsetTop||$('head').offsetTop,behavior:'smooth'})};
+// Danh sách phát và tài khoản của tôi
+const openPl=(id,t)=>{const back=[tab,query];page='';$('chan').hidden=$('login').hidden=$('logout').hidden=true;$('up').hidden=false;$('up').onclick=()=>go(...back);pager=()=>uploads(id,true,true);show(t||'Danh sách phát',()=>uploads(id,false,true))};
+const plId=s=>{try{const u=new URL(/^https?:/.test(s.trim())?s.trim():'https://'+s.trim());return/(^|\.)youtube\.com$/.test(u.hostname)&&u.pathname==='/playlist'?u.searchParams.get('list')||'':''}catch{return''}};
+const subs=async more=>{const j=await api('subscriptions',{part:'snippet',mine:'true',maxResults:50,order:'alphabetical',...(more&&page?{pageToken:page}:{})},true);page=j.nextPageToken||'';return j.items.map(i=>({k:'ch',id:i.snippet.resourceId.channelId,t:i.snippet.title,s:'Kênh đã đăng ký',img:i.snippet.thumbnails?.medium?.url}))};
+const mine=async()=>{const L=[{k:'pl',id:'LL',t:'Video đã thích',s:'Danh sách của bạn',img:''}];let pt='';do{const j=await api('playlists',{part:'snippet,contentDetails',mine:'true',maxResults:50,...(pt?{pageToken:pt}:{})},true);L.push(...j.items.map(i=>({k:'pl',id:i.id,t:i.snippet.title,s:(i.contentDetails?.itemCount||0)+' video',img:i.snippet.thumbnails?.medium?.url})));pt=j.nextPageToken||''}while(pt);
+  try{const l=await api('playlistItems',{part:'snippet',playlistId:'LL',maxResults:1},true);L[0].img=l.items[0]?.snippet.thumbnails?.medium?.url||''}catch{}return[...L,...await subs()]};
+const login=()=>{if(!window.google?.accounts?.oauth2){$('msg').textContent='Chưa tải được phần đăng nhập của Google. Hãy kiểm tra mạng hoặc tắt chặn quảng cáo rồi tải lại trang.';return}
+  client??=google.accounts.oauth2.initTokenClient({client_id:CLIENT_ID,scope:'https://www.googleapis.com/auth/youtube.readonly',error_callback:()=>{$('msg').textContent='Cửa sổ đăng nhập đã đóng hoặc bị chặn. Hãy thử lại.'},
+    callback:a=>{if(!a.access_token||!google.accounts.oauth2.hasGrantedAllScopes(a,'https://www.googleapis.com/auth/youtube.readonly')){$('msg').textContent='Bạn chưa cho phép xem YouTube nên app chưa mở được danh sách.';return}token=a.access_token;exp=Date.now()+(a.expires_in-60)*1000;go('me')}});client.requestAccessToken({prompt:''})};
 const chRef=s=>{s=s.trim();if(/^@[^\s/]+$/.test(s))return{forHandle:s};try{const u=new URL(/^https?:/.test(s)?s:'https://'+s);if(!/^(www\.|m\.)?youtube\.com$/.test(u.hostname))return null;const p=decodeURIComponent(u.pathname),h=p.match(/^\/(@[^/]+)/),c=p.match(/^\/channel\/([\w-]+)/);return h?{forHandle:h[1]}:c?{id:c[1]}:null}catch{return null}};
 const ytId=s=>{s=s.trim();try{const u=new URL(/^https?:/.test(s)?s:'https://'+s),h=u.hostname.replace(/^(www|m|music)\./,'');const id=h==='youtu.be'?u.pathname.slice(1):h==='youtube.com'?u.searchParams.get('v')||u.pathname.match(/^\/(?:shorts|live|embed)\/([^/]+)/)?.[1]:'';return/^[\w-]{11}$/.test(id||'')?id:''}catch{return''}};
 
@@ -68,12 +83,14 @@ const eps=async id=>(await apple('lookup',{id,entity:'podcastEpisode',country:'V
 
 const isSaved=i=>D.saved.some(x=>x.k===i.k&&x.id===i.id);
 const flip=i=>{D.saved=isSaved(i)?D.saved.filter(x=>!(x.k===i.k&&x.id===i.id)):[i,...D.saved];save();if(tab==='saved')list=D.saved;draw()};
-const draw=()=>{$('grid').innerHTML=list.map((i,n)=>`<div class="c ${i.k==='yt'?'':i.k==='ch'?'ch':'pod'}"><button class="go" data-n="${n}"><img alt="" loading="lazy" src="${esc(i.img)}"><b>${esc(i.t)}</b>${i.c?'':`<small>${esc(i.s)}</small>`}</button>${i.c?`<button class="by" data-c="${esc(i.c)}">${esc(i.s)}</button>`:''}<button class="sv" data-s="${n}" aria-label="Lưu" aria-pressed="${isSaved(i)}">${isSaved(i)?'★':'☆'}</button></div>`).join('');
+const draw=()=>{$('grid').innerHTML=list.map((i,n)=>`<div class="c ${i.k==='yt'||i.k==='pl'?'':i.k==='ch'?'ch':'pod'}"><button class="go" data-n="${n}"><img alt="" loading="lazy" src="${esc(i.img)}"><b>${esc(i.t)}</b>${i.c?'':`<small>${esc(i.s)}</small>`}</button>${i.c?`<button class="by" data-c="${esc(i.c)}">${esc(i.s)}</button>`:''}<button class="sv" data-s="${n}" aria-label="Lưu" aria-pressed="${isSaved(i)}">${isSaved(i)?'★':'☆'}</button></div>`).join('');
   document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.t===tab));if(now){$('vs').textContent=isSaved(now)?'Bỏ lưu':'Lưu';$('vc').hidden=!now.c;$('vc').textContent='Kênh '+now.s}if($('cs')&&chan)$('cs').textContent=isSaved(chan)?'Bỏ theo dõi':'Theo dõi kênh'};
 const show=async(head,get,more)=>{const me=++run;$('head').textContent=head;$('msg').textContent='Đang tải…';$('more').hidden=true;if(!more){list=[];draw()}
   try{const r=await get();if(me!==run)return;list=more?[...list,...r]:r;$('msg').textContent=list.length?'':'Không có kết quả.';$('more').hidden=!(page&&pager)}catch(e){if(me===run)$('msg').textContent=e instanceof TypeError?'Không kết nối được. Hãy kiểm tra mạng.':e.message}if(me===run)draw()};
-const go=(t,q='')=>{tab=t;query=q;page='';pager=null;$('up').hidden=true;$('chan').hidden=true;$('q').placeholder=t==='pod'?'Tìm podcast':'Tìm video, kênh hoặc dán link';
+const go=(t,q='')=>{tab=t;query=q;page='';pager=null;$('up').hidden=$('chan').hidden=$('login').hidden=$('logout').hidden=true;$('q').placeholder=t==='pod'?'Tìm podcast':'Tìm video, kênh hoặc dán link';
   if(t==='saved'||t==='hist'){run++;list=t==='saved'?D.saved:D.hist;$('head').textContent=t==='saved'?'Đã lưu':'Đã xem gần đây';$('msg').textContent=list.length?'':'Chưa có gì ở đây.';$('more').hidden=true;return draw()}
+  if(t==='me'){if(!signed()){run++;list=[];$('head').textContent='YouTube của tôi';$('more').hidden=true;$('login').hidden=false;$('msg').textContent='Đăng nhập để xem danh sách phát, video đã thích và kênh đã đăng ký. App chỉ xin quyền xem. YouTube không cho app khác đọc mục Xem sau.';return draw()}
+    $('logout').hidden=false;pager=()=>subs(true);return show('YouTube của tôi',mine)}
   if(t==='pod')return show(q?'Podcast: '+q:'Podcast để nghe khi khoá máy',shows);
   if(!D.key){run++;list=[];$('head').textContent='YouTube';$('more').hidden=true;$('msg').textContent='Dán link YouTube vào ô phía trên để xem ngay. Muốn tìm và lướt video tại đây, hãy thêm khoá API trong Cài đặt.';
     if(q){$('head').textContent='Tìm: '+q;$('msg').innerHTML='Chưa có khoá API nên app chưa tự tìm được. <a target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query='+encodeURIComponent(q)+'">Tìm trên YouTube</a>, sao chép link video rồi dán vào ô phía trên.'}return draw()}
@@ -96,9 +113,9 @@ const hop=n=>{const i=epQ[epQ.findIndex(x=>x.id===ep?.id)+n];if(i)listen(i)};
 aud.onplay=()=>player?.pauseVideo?.();aud.onended=()=>{delete D.pos[ep.id];save();hop(1)};aud.ontimeupdate=()=>{if(ep&&Date.now()-lastPos>5000){lastPos=Date.now();D.pos[ep.id]=aud.currentTime;save()}};
 
 $('grid').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.c)return openCh({id:b.dataset.c});if(b.dataset.s)return flip(list[b.dataset.s]);const i=list[b.dataset.n];
-  if(i.k==='yt'){queue=list.filter(x=>x.k==='yt');watch(i)}else if(i.k==='ep'){epQ=list.filter(x=>x.k==='ep');listen(i)}else if(i.k==='ch')openCh({id:i.id});else{const back=[tab,query];$('up').hidden=false;$('up').onclick=()=>go(...back);show(i.t,()=>eps(i.id))}};
+  if(i.k==='yt'){queue=list.filter(x=>x.k==='yt');watch(i)}else if(i.k==='ep'){epQ=list.filter(x=>x.k==='ep');listen(i)}else if(i.k==='pl')openPl(i.id,i.t);else if(i.k==='ch')openCh({id:i.id});else{const back=[tab,query];$('up').hidden=false;$('up').onclick=()=>go(...back);show(i.t,()=>eps(i.id))}};
 $('nav').onclick=e=>{const b=e.target.closest('button');if(b){$('q').value='';go(b.dataset.t)}};
-const find=()=>{const q=$('q').value.trim(),id=ytId(q);$('q').blur();if(id){queue=[];$('q').value='';return watch({k:'yt',id,t:'Video YouTube',s:'',img:'https://i.ytimg.com/vi/'+id+'/mqdefault.jpg'})}const c=chRef(q);if(c){$('q').value='';return openCh(c)}go(tab==='pod'?'pod':'yt',q)};
+const find=()=>{const q=$('q').value.trim(),id=ytId(q);$('q').blur();if(id){queue=[];$('q').value='';return watch({k:'yt',id,t:'Video YouTube',s:'',img:'https://i.ytimg.com/vi/'+id+'/mqdefault.jpg'})}const pl=plId(q);if(pl){$('q').value='';return openPl(pl)}const c=chRef(q);if(c){$('q').value='';return openCh(c)}go(tab==='pod'?'pod':'yt',q)};
 $('find').onclick=find;$('f').onsubmit=e=>e.preventDefault();$('q').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();find()}};
 $('more').onclick=()=>show($('head').textContent,pager,true);$('vc').onclick=()=>openCh({id:now.c});$('nx').onclick=nextV;$('vs').onclick=()=>flip(now);
 // Link thiết lập: khoá nằm sau dấu # nên không gửi lên máy chủ
@@ -107,10 +124,11 @@ const fromLink=()=>{const m=location.hash.match(/^#k=([\w-]{20,100})$/);if(!m)re
 $('kl').onclick=async()=>{const k=keyOf($('key').value);if(!k){$('kn').textContent='Hãy dán khoá trước.';return}const u=location.origin+location.pathname+'#k='+k;
   try{await navigator.clipboard.writeText(u);$('kn').textContent='Đã sao chép. Link có chứa khoá, chỉ gửi cho chính bạn.'}catch{$('key').value=u;$('key').select();$('kn').textContent='Hãy sao chép link trong ô phía trên. Link có chứa khoá, chỉ gửi cho chính bạn.'}};
 const linked=()=>{if(!fromLink())return false;$('dlg').close();go('yt');$('head').textContent='Đã lưu khoá. Phổ biến tại Việt Nam';return true};addEventListener('hashchange',linked);
+$('login').onclick=login;$('logout').onclick=()=>{token='';go('me')};
 $('set').onclick=()=>{$('kn').textContent='';$('key').value=D.key;$('dlg').showModal()};$('kc').onclick=()=>$('dlg').close();$('ks').onclick=()=>{D.key=keyOf($('key').value);save();$('dlg').close();go('yt')};$('key').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('ks').click()}};
 const warn=t=>{$('warn').textContent=t;$('warn').hidden=false};
 if(self!==top)warn('Bạn đang mở bản xem trước nên YouTube và podcast bị chặn. Hãy đưa file này lên web rồi mở bằng địa chỉ web đó.');
 else if(!/^https?:$/.test(location.protocol))warn('Bạn đang mở file trực tiếp trên máy nên video YouTube thường báo lỗi. Hãy đưa file này lên web rồi mở bằng địa chỉ web đó.');
 else setTimeout(()=>{if(!ready)warn('Chưa tải được trình phát YouTube. Hãy kiểm tra mạng hoặc tắt tiện ích chặn quảng cáo rồi tải lại trang.')},10000);
 if(!linked())go('yt');
-</script><script async src="https://www.youtube.com/iframe_api"></script></body></html>
+</script><script async src="https://www.youtube.com/iframe_api"></script><script async src="https://accounts.google.com/gsi/client"></script></body></html>
