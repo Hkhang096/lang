@@ -33,7 +33,7 @@ dialog{border:0;border-radius:16px;background:var(--card);color:var(--ink);width
 <main><p id="warn" role="alert" hidden></p><section id="watch" hidden><div id="frame"><div id="yt"></div></div><h2 id="vt"></h2><div class="r w"><button id="nx">Video tiếp theo</button><button id="vs">Lưu</button><button id="vc" hidden></button><a id="ext" target="_blank" rel="noopener">Mở trên YouTube</a></div></section>
 <section id="chan" hidden></section><div class="r"><h2 id="head" style="flex:1"></h2><button id="up" hidden>Quay lại</button></div><p id="msg" role="status"></p><div id="grid"></div><p><button id="more" hidden>Xem thêm</button></p></main>
 <div id="bar" hidden><span id="pt"></span><audio id="aud" controls preload="none"></audio></div>
-<dialog id="dlg"><form method="dialog"><label for="key">Khoá YouTube Data API</label><input id="key" autocomplete="off" spellcheck="false"><p>Tạo khoá tại <a target="_blank" rel="noopener" href="https://console.cloud.google.com/apis/library/youtube.googleapis.com">Google Cloud</a>, sao chép rồi dán vào ô trên. Khoá chỉ lưu trong trình duyệt này. Không có khoá, bạn vẫn dán link YouTube vào ô tìm kiếm để xem được.</p><button type="button" id="ks" class="hot">Lưu</button> <button type="button" id="kc">Đóng</button></form></dialog>
+<dialog id="dlg"><form method="dialog"><label for="key">Khoá YouTube Data API</label><input id="key" autocomplete="off" spellcheck="false"><p>Tạo khoá tại <a target="_blank" rel="noopener" href="https://console.cloud.google.com/apis/library/youtube.googleapis.com">Google Cloud</a>, sao chép rồi dán vào ô trên. Khoá chỉ lưu trong trình duyệt này. Không có khoá, bạn vẫn dán link YouTube vào ô tìm kiếm để xem được.</p><button type="button" id="ks" class="hot">Lưu</button> <button type="button" id="kl">Sao chép link cho máy khác</button> <button type="button" id="kc">Đóng</button><p id="kn" role="status"></p></form></dialog>
 <script>
 const $=i=>document.getElementById(i),aud=$('aud');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -101,10 +101,16 @@ $('nav').onclick=e=>{const b=e.target.closest('button');if(b){$('q').value='';go
 const find=()=>{const q=$('q').value.trim(),id=ytId(q);$('q').blur();if(id){queue=[];$('q').value='';return watch({k:'yt',id,t:'Video YouTube',s:'',img:'https://i.ytimg.com/vi/'+id+'/mqdefault.jpg'})}const c=chRef(q);if(c){$('q').value='';return openCh(c)}go(tab==='pod'?'pod':'yt',q)};
 $('find').onclick=find;$('f').onsubmit=e=>e.preventDefault();$('q').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();find()}};
 $('more').onclick=()=>show($('head').textContent,pager,true);$('vc').onclick=()=>openCh({id:now.c});$('nx').onclick=nextV;$('vs').onclick=()=>flip(now);
-$('set').onclick=()=>{$('key').value=D.key;$('dlg').showModal()};$('kc').onclick=()=>$('dlg').close();$('ks').onclick=()=>{D.key=$('key').value.trim();save();$('dlg').close();go('yt')};$('key').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('ks').click()}};
+// Link thiết lập: khoá nằm sau dấu # nên không gửi lên máy chủ
+const keyOf=s=>{s=s.trim();const m=s.match(/#k=([\w-]+)/);return m?m[1]:s};
+const fromLink=()=>{const m=location.hash.match(/^#k=([\w-]{20,100})$/);if(!m)return false;D.key=m[1];save();history.replaceState(null,'',location.pathname);return true};
+$('kl').onclick=async()=>{const k=keyOf($('key').value);if(!k){$('kn').textContent='Hãy dán khoá trước.';return}const u=location.origin+location.pathname+'#k='+k;
+  try{await navigator.clipboard.writeText(u);$('kn').textContent='Đã sao chép. Link có chứa khoá, chỉ gửi cho chính bạn.'}catch{$('key').value=u;$('key').select();$('kn').textContent='Hãy sao chép link trong ô phía trên. Link có chứa khoá, chỉ gửi cho chính bạn.'}};
+const linked=()=>{if(!fromLink())return false;$('dlg').close();go('yt');$('head').textContent='Đã lưu khoá. Phổ biến tại Việt Nam';return true};addEventListener('hashchange',linked);
+$('set').onclick=()=>{$('kn').textContent='';$('key').value=D.key;$('dlg').showModal()};$('kc').onclick=()=>$('dlg').close();$('ks').onclick=()=>{D.key=keyOf($('key').value);save();$('dlg').close();go('yt')};$('key').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('ks').click()}};
 const warn=t=>{$('warn').textContent=t;$('warn').hidden=false};
 if(self!==top)warn('Bạn đang mở bản xem trước nên YouTube và podcast bị chặn. Hãy đưa file này lên web rồi mở bằng địa chỉ web đó.');
 else if(!/^https?:$/.test(location.protocol))warn('Bạn đang mở file trực tiếp trên máy nên video YouTube thường báo lỗi. Hãy đưa file này lên web rồi mở bằng địa chỉ web đó.');
 else setTimeout(()=>{if(!ready)warn('Chưa tải được trình phát YouTube. Hãy kiểm tra mạng hoặc tắt tiện ích chặn quảng cáo rồi tải lại trang.')},10000);
-go('yt');
+if(!linked())go('yt');
 </script><script async src="https://www.youtube.com/iframe_api"></script></body></html>
